@@ -80,22 +80,22 @@ input[type=text],input[type=number],textarea,select{background:var(--bg);border:
 input[type=number]{font-variant-numeric:tabular-nums}
 textarea{min-height:90px;resize:vertical;line-height:1.5;overflow:hidden}
 textarea.goaltext{min-height:0;resize:none}
-.goal{align-items:flex-start}.goal .status{margin-top:6px}
+.goal{align-items:flex-start}
 .field{display:flex;flex-direction:column;gap:5px}
 .field label{font-size:.85rem;color:var(--muted);font-weight:500}
 .inline{display:flex;gap:8px;align-items:center}
-.measures{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
 .progress{display:flex;align-items:center;gap:10px;font-size:.9rem;color:var(--muted)}
 .bar{flex:1;height:6px;background:var(--line);border-radius:3px;overflow:hidden}
 .bar>i{display:block;height:100%;background:var(--accent);border-radius:3px}
 .succ{display:flex;gap:8px;align-items:flex-start}
 .succ .dot{width:8px;height:8px;border-radius:50%;background:var(--gold);margin-top:15px;flex:none}
-.goal{display:flex;gap:8px;align-items:center}
-.status{flex:none;border-radius:999px;padding:4px 10px;font-size:.78rem;font-weight:600;border:1px solid var(--line);background:var(--bg);cursor:pointer;min-width:74px}
-.status.done{background:var(--accent);color:var(--surface);border-color:var(--accent)}
-.status.partial{background:var(--gold-soft);border-color:var(--gold);color:var(--ink)}
-.status.notdone{color:var(--warn);border-color:var(--warn)}
-.status.dropped{color:var(--muted);text-decoration:line-through}
+.goal{display:flex;gap:8px}
+.gwrap{display:flex;flex-direction:column;gap:6px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.gsub{display:flex;flex-direction:column;gap:6px;padding-left:38px;align-items:flex-start}
+.gsub textarea{min-height:0;resize:none}
+button.tick{border:0;background:none;padding:7px 2px;cursor:pointer;flex:none}
+button.tick[aria-pressed="true"] .box{background:var(--accent);border-color:var(--accent)}
+button.tick[aria-pressed="true"] .box::after{content:"";width:10px;height:6px;border-left:2.5px solid var(--surface);border-bottom:2.5px solid var(--surface);transform:translateY(-2px) rotate(-45deg)}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
 .tile{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
 .tile .n{font-family:var(--display);font-size:1.6rem;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.1}
@@ -182,7 +182,7 @@ const svgNS='http://www.w3.org/2000/svg';
 function s(tag,attrs,...kids){const el=document.createElementNS(svgNS,tag);for(const [k,v] of Object.entries(attrs||{}))el.setAttribute(k,v);for(const c of kids.flat())if(c!=null)el.append(c instanceof Node?c:document.createTextNode(String(c)));return el;}
 
 /* ---------- data model ---------- */
-const TYPES={check:'Tick box',count:'Count',sets:'Sets',multi:'Options',text:'Text',measure:'Measurement'};
+const TYPES={check:'Tick box',count:'Count',sets:'Sets',multi:'Options',text:'Text'};
 const setNums=v=>String(v).replace(/\([^)]*\)/g,'').match(/\d+(\.\d+)?/g)?.map(Number)||[];
 const DEFAULT_HABITS=[
   {id:'morning',label:'Morning movement',type:'check'},
@@ -196,11 +196,7 @@ const DEFAULT_HABITS=[
   {id:'german',label:'German practice',type:'multi',options:['Reading','Writing','Speaking']},
   {id:'pullups',label:'Pull-ups',type:'sets'},
   {id:'cold',label:'Cold dip',type:'check'},
-  {id:'book',label:'Finished a book',type:'text',placeholder:'Title'},
-  {id:'weight',label:'Weight',type:'measure',unit:'kg'},
-  {id:'waist',label:'Waist',type:'measure',unit:'cm'},
-  {id:'hips',label:'Hips',type:'measure',unit:'cm'},
-  {id:'chest',label:'Chest',type:'measure',unit:'cm'}
+  {id:'book',label:'Finished a book',type:'text',placeholder:'Title'}
 ].map(x=>({active:true,...x}));
 
 const S={months:{},years:{},books:{items:[]},settings:{habits:clone(DEFAULT_HABITS)}};
@@ -219,9 +215,15 @@ function hasVal(hb,v){
   }
   return false;
 }
+/* Body measurements (type 'measure') are no longer shown, but existing values stay in storage, backups and the CSV export. */
+const GOAL_FIX=g=>{ if(g.status!=='done') g.status='open'; return g; };
+function normalise(S){ // brings older data into the current shape; safe to run repeatedly
+  for(const m of Object.values(S.months||{})){ delete m.notes; if(m.review) delete m.review.next; (m.goals||[]).forEach(GOAL_FIX); }
+  for(const y of Object.values(S.years||{})) (y.goals||[]).forEach(GOAL_FIX);
+}
 const monthKey=ds=>ds.slice(0,7);
 const getMonth=ym=>S.months[ym];
-const ensureMonth=ym=>S.months[ym]||(S.months[ym]={goals:[],review:{well:'',less:'',next:''},notes:'',days:{}});
+const ensureMonth=ym=>S.months[ym]||(S.months[ym]={goals:[],review:{well:'',less:''},days:{}});
 const ensureYear=y=>S.years[y]||(S.years[y]={who:'',focus:'',goals:[],review:{well:'',less:'',learned:''},notes:''});
 function getDay(ds){return getMonth(monthKey(ds))?.days?.[ds.slice(8)]||{v:{},successes:[]};}
 function editDay(ds,fn){
@@ -232,6 +234,39 @@ function editDay(ds,fn){
 }
 function dayLogged(d){ if(!d) return false; if((d.successes||[]).some(x=>x&&x.trim())) return true; return Object.entries(d.v||{}).some(([k,v])=>{const hb=habitById(k);return hb?hasVal(hb,v):v!=null&&v!==''&&v!==false;}); }
 function elapsed(ym){const [y,m]=ym.split('-').map(Number);const t=todayStr(),tm=t.slice(0,7);if(ym<tm)return dim(y,m);if(ym>tm)return 0;return +t.slice(8);}
+
+/* ---------- what each habit is measured against ---------- */
+function addDays(ds,n){const d=parseD(ds);d.setDate(d.getDate()+n);return ymd(d);}
+function habitSpans(){ // first and last logged day per habit
+  const out={};
+  for(const {ds,d} of collectDays(Object.keys(S.months).sort())) for(const hb of habits()) if(hasVal(hb,d.v?.[hb.id])){ const o=out[hb.id]||(out[hb.id]={first:ds}); o.last=ds; }
+  return out;
+}
+function countsOn(hb,ds,span){ // was this habit being tracked on that day?
+  const start=[hb.start,span?.first].filter(Boolean).sort()[0];
+  if(!start||ds<start) return false;
+  if((hb.pauses||[]).some(p=>ds>=p.from&&(!p.to||ds<p.to))) return false;
+  if(!hb.active&&!(hb.pauses||[]).some(p=>!p.to)) return !!span&&ds<=span.last; // paused before pauses were recorded
+  return true;
+}
+function targetFor(hb,ym){ let n=null; for(const t of hb.targets||[]) if(t.from<=ym) n=t.n; return n||null; }
+function setTarget(hb,n){ const ym=todayStr().slice(0,7); hb.targets=(hb.targets||[]).filter(t=>t.from!==ym); if(targetFor(hb,ym)!==n) hb.targets.push({from:ym,n}); hb.targets.sort((a,b)=>a.from.localeCompare(b.from)); }
+function setActive(hb,on){
+  const t=todayStr(); hb.pauses=hb.pauses||[]; const open=hb.pauses.find(p=>!p.to);
+  if(on&&!hb.active){
+    if(open) open.to=t; else { const sp=habitSpans()[hb.id]; if(sp) hb.pauses.push({from:addDays(sp.last,1),to:t}); }
+    hb.pauses=hb.pauses.filter(p=>p.from<p.to);
+  } else if(!on&&hb.active) hb.pauses.push({from:t});
+  hb.active=on;
+}
+function score(hb,ym,span){ // c: days done; of: what it is shown against; due: what was due so far
+  const e=elapsed(ym), days=S.months[ym]?.days||{}; let c=0,due=0;
+  for(let i=1;i<=e;i++){ const on=hasVal(hb,days[pad(i)]?.v?.[hb.id]); if(on)c++; if(on||countsOn(hb,`${ym}-${pad(i)}`,span))due++; }
+  const n=targetFor(hb,ym), [y,m]=ym.split('-').map(Number);
+  if(n&&due) return {c,of:n,due:n*e/dim(y,m),target:true};
+  return {c,of:due,due,target:false};
+}
+const share=(c,of)=>of?Math.min(1,c/of):0;
 
 /* ---------- storage: this device only ---------- */
 let confirmed=false, needsRender=false;
@@ -244,7 +279,7 @@ function saveLocal(){
   try{ localStorage.setItem(LS,JSON.stringify(S)); setSync(backupLine()); }
   catch(e){ setSync('Could not save on this device ('+(e&&e.name||'error')+'). Save a backup now.',true); }
 }
-function loadLocal(){ try{const x=JSON.parse(localStorage.getItem(LS)||'null'); if(x){Object.assign(S,x); S.books=S.books||{items:[]};} }catch(e){} }
+function loadLocal(){ try{const x=JSON.parse(localStorage.getItem(LS)||'null'); if(x){Object.assign(S,x); S.books=S.books||{items:[]}; normalise(S);} }catch(e){} }
 function daysSinceBackup(){ const b=S.settings.lastBackup; return b?Math.floor((Date.now()-new Date(b))/864e5):null; }
 function backupLine(){ const d=daysSinceBackup(); return 'Saved on this device · '+(d==null?'no backup yet':d===0?'backed up today':`last backup ${d} day${d===1?'':'s'} ago`); }
 window.addEventListener('pagehide',()=>{ clearTimeout(saveTimer); try{localStorage.setItem(LS,JSON.stringify(S));}catch(e){} });
@@ -260,6 +295,21 @@ function softRender(){
   render();
 }
 document.addEventListener('focusout',()=>setTimeout(()=>{ if(needsRender){const a=document.activeElement; if(!(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))){needsRender=false;render();}}},50));
+
+/* ---------- day rollover: an app left open overnight must not keep yesterday as "Today" ---------- */
+let knownToday=todayStr(), draft={ds:'',text:''};
+function checkDay(returning){
+  const t=todayStr(); if(t===knownToday) return;
+  const old=knownToday; knownToday=t;
+  if(view!=='day'){ if(cur===old) cur=t; return; }
+  const unsaved=draft.ds===cur&&draft.text.trim();
+  if(returning&&cur===old&&!unsaved){ cur=t; if(curMonth===old.slice(0,7)) curMonth=t.slice(0,7); if(curYear===+old.slice(0,4)) curYear=+t.slice(0,4); render(); }
+  else softRender(); // still in use at midnight: stay on the day being written, but show its date
+}
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') checkDay(true); });
+window.addEventListener('pageshow',()=>checkDay(true));
+window.addEventListener('focus',()=>checkDay(true));
+setInterval(()=>{ if(document.visibilityState==='visible') checkDay(false); },20000);
 
 /* ---------- import (pasted JSON, or batches Claude drops into shared "imports") ---------- */
 function mergeImport(inc){
@@ -291,16 +341,15 @@ function mergeImport(inc){
       for(const [k,v] of Object.entries(d.v||{})){ const hb=habitById(k); if(cd.v[k]==null||(hb&&!hasVal(hb,cd.v[k]))) cd.v[k]=v; }
       for(const x of d.successes||[]) if(x&&!cd.successes.includes(x)) cd.successes.push(x);
     }
-    if(m.goals&&m.goals.length&&!(cur.goals||[]).length) cur.goals=m.goals.map(g=>({id:g.id||uid6(),text:g.text||'',status:g.status||'open'}));
-    cur.review=cur.review||{well:'',less:'',next:''};
+    if(m.goals&&m.goals.length&&!(cur.goals||[]).length) cur.goals=m.goals.map(g=>({...g,id:g.id||uid6(),text:g.text||'',status:g.status||'open'}));
+    cur.review=cur.review||{well:'',less:''};
     for(const [k,v] of Object.entries(m.review||{})) if(v&&!cur.review[k]) cur.review[k]=v;
-    if(m.notes&&!(cur.notes||'').includes(m.notes)) cur.notes=(cur.notes?cur.notes+'\n\n':'')+m.notes;
     touched.add('m-'+ym);
   }
   for(const [y,yr] of Object.entries(inc.years||{})){
     const cur=ensureYear(y);
     for(const k of ['who','focus']) if(yr[k]&&!cur[k]) cur[k]=yr[k];
-    if(yr.goals&&yr.goals.length&&!(cur.goals||[]).length) cur.goals=yr.goals.map(g=>({id:g.id||uid6(),text:g.text||'',status:g.status||'open'}));
+    if(yr.goals&&yr.goals.length&&!(cur.goals||[]).length) cur.goals=yr.goals.map(g=>({...g,id:g.id||uid6(),text:g.text||'',status:g.status||'open'}));
     cur.review=cur.review||{well:'',less:'',learned:''};
     for(const [k,v] of Object.entries(yr.review||{})) if(v&&!cur.review[k]) cur.review[k]=v;
     if(yr.notes&&!(cur.notes||'').includes(yr.notes)) cur.notes=(cur.notes?cur.notes+'\n\n':'')+yr.notes;
@@ -311,6 +360,7 @@ function mergeImport(inc){
 /* ---------- backup files ---------- */
 function backupFileName(){ return `year-log-backup-${todayStr()}.json`; }
 async function saveBackup(msgEl){
+  const before=S.settings.lastBackup;
   S.settings.lastBackup=new Date().toISOString();
   const txt=JSON.stringify({app:'year-log',version:1,savedAt:S.settings.lastBackup,data:S});
   const file=new File([txt],backupFileName(),{type:'application/json'});
@@ -319,19 +369,28 @@ async function saveBackup(msgEl){
     else{ const a=document.createElement('a'); a.href=URL.createObjectURL(file); a.download=file.name; document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),5000); }
     saveLocal(); if(msgEl) msgEl.textContent='Backup saved. Keep it in iCloud Drive or Files.';
   }catch(e){
-    if(e&&e.name==='AbortError'){ S.settings.lastBackup=undefined; if(msgEl) msgEl.textContent='Backup cancelled.'; }
-    else if(msgEl) msgEl.textContent='Could not create the backup file: '+(e&&e.message||'error');
+    if(e&&e.name==='AbortError'){ S.settings.lastBackup=before; if(msgEl) msgEl.textContent='Backup cancelled.'; }
+    else{ S.settings.lastBackup=before; if(msgEl) msgEl.textContent='Could not create the backup file: '+(e&&e.message||'error'); }
   }
   render();
+}
+function setupIsUntouched(){ // still the habit list the app starts with?
+  const k=l=>JSON.stringify(l.map(x=>[x.id,x.label,x.type,x.active,x.options||[],x.targets||[]]));
+  return k(habits())===k(DEFAULT_HABITS);
 }
 function importAny(obj){
   // accepts a backup file, the one-off history bundle, or a single import doc
   const touched=new Set();
   const add=x=>{ for(const id of mergeImport(x)) touched.add(id); };
-  if(obj&&obj.app==='year-log'&&obj.data) add(obj.data);
+  if(obj&&obj.app==='year-log'&&obj.data){
+    const bs=obj.data.settings;
+    if(bs&&Array.isArray(bs.habits)&&setupIsUntouched()){ S.settings.habits=clone(bs.habits); touched.add('settings'); }
+    if(!S.settings.lastBackup&&obj.savedAt) S.settings.lastBackup=obj.savedAt;
+    add(obj.data);
+  }
   else if(obj&&typeof obj==='object'&&Object.keys(obj).some(k=>/^\d/.test(k))) for(const k of Object.keys(obj).sort()) add(obj[k]); // history bundle: '0-habits','2023',…,'books'
   else if(obj&&typeof obj==='object') add(obj);
-  saveLocal();
+  normalise(S); saveLocal();
   return touched;
 }
 
@@ -361,7 +420,6 @@ function renderDay(){
   const isToday=ds===todayStr();
   const shift=n=>{const x=parseD(cur);x.setDate(x.getDate()+n);cur=ymd(x);render();};
   const list=habits().filter(hb=>hb.type!=='measure'&&(hb.active||hasVal(hb,v[hb.id])));
-  const measures=habits().filter(hb=>hb.type==='measure'&&(hb.active||hasVal(hb,v[hb.id])));
   const counted=list.filter(isHabit);
   const prog=h('div',{class:'progress'});
   const updateProg=()=>{const dd=getDay(ds).v||{};const n=counted.filter(hb=>hasVal(hb,dd[hb.id])).length;prog.replaceChildren(h('span',{text:`${n} of ${counted.length} habits`}),h('div',{class:'bar'},h('i',{style:`width:${counted.length?n/counted.length*100:0}%`})));};
@@ -395,10 +453,9 @@ function renderDay(){
       const drawExtra=()=>{
         const b=(S.books.items||[]).find(x=>x.date===ds&&x.fromDay);
         if(!isBook||!b){extra.replaceChildren();return;}
-        const st=h('button',{class:'chip','aria-pressed':String(!!b.star),onclick:()=>{b.star=!b.star;markDirty('books');drawExtra();}},b.star?'★ Starred':'☆ Star');
         const rs=h('select',{'aria-label':'Recommend',style:'width:auto',onchange:()=>{b.rec=rs.value||null;markDirty('books');}},h('option',{value:''},'Not on a recommendation list'),h('option',{value:'banger'},'Recommend: Absolute banger'),h('option',{value:'good'},'Recommend: Pretty good'));
         rs.value=b.rec||'';
-        extra.replaceChildren(st,rs);
+        extra.replaceChildren(rs);
       };
       const inp=h('input',{type:'text',id:'t-'+hb.id,placeholder:hb.placeholder||'',value:val||'',oninput:()=>{setV(hb.id,inp.value);if(isBook){syncDayBook(ds,inp.value);drawExtra();}}});
       drawExtra();
@@ -408,17 +465,12 @@ function renderDay(){
 
   // successes
   const succ=(d.successes||[]);
-  const addInp=h('input',{type:'text',id:'addsucc',placeholder:succ.length?'Add another success':'Something that went well today',onkeydown:e=>{if(e.key==='Enter'){e.preventDefault();addS();}}});
-  const addS=()=>{const t=addInp.value.trim();if(!t)return;editDay(ds,x=>x.successes.push(t));render();setTimeout(()=>document.getElementById('addsucc')?.focus(),0);};
+  const addInp=h('input',{type:'text',id:'addsucc',placeholder:succ.length?'Add another success':'Something that went well today',value:draft.ds===ds?draft.text:'',oninput:()=>{draft={ds,text:addInp.value};},onkeydown:e=>{if(e.key==='Enter'){e.preventDefault();addS();}}});
+  const addS=()=>{const t=addInp.value.trim();if(!t)return;draft={ds:'',text:''};editDay(ds,x=>x.successes.push(t));render();setTimeout(()=>document.getElementById('addsucc')?.focus(),0);};
   const succCard=h('section',{class:'card'},h('h2',{text:'Successes'}),
     succ.map((t,i)=>{const inp=h('input',{type:'text',value:t,'aria-label':'Success '+(i+1),oninput:()=>editDay(ds,x=>{x.successes[i]=inp.value;})});
       return h('div',{class:'succ'},h('span',{class:'dot'}),inp,h('button',{class:'btn ghost small','aria-label':'Remove',onclick:()=>{editDay(ds,x=>x.successes.splice(i,1));render();}},'×'));}),
     h('div',{class:'inline'},addInp,h('button',{class:'btn',onclick:addS},'Add')));
-
-  const anyM=measures.some(hb=>hasVal(hb,v[hb.id]));
-  const body=measures.length?h('section',{class:'card'},h('details',anyM?{open:true}:{},h('summary',{text:'Body measurements'}),
-    h('div',{class:'measures',style:'margin-top:12px'},measures.map(hb=>{const inp=h('input',{type:'number',step:'0.1',inputmode:'decimal',id:'m-'+hb.id,value:v[hb.id]??'',onchange:()=>setV(hb.id,inp.value===''?null:+inp.value)});
-      return h('div',{class:'field'},h('label',{for:'m-'+hb.id,text:`${hb.label}${hb.unit?' ('+hb.unit+')':''}`}),inp);})))):null;
 
   // goals reminder
   const goals=(getMonth(monthKey(ds))?.goals||[]).filter(g=>g.text);
@@ -436,7 +488,7 @@ function renderDay(){
       isToday?null:h('button',{class:'btn small',onclick:()=>{cur=todayStr();render();}},'Today')),
     h('div',{class:'stack'},
       h('section',{class:'card'},prog,h('div',{class:'hrow'},rows)),
-      succCard, goalsCard, body));
+      succCard, goalsCard));
 }
 
 function syncDayBook(ds,text){
@@ -445,7 +497,7 @@ function syncDayBook(ds,text){
   const t=text.trim();
   if(!t){ if(i>=0) S.books.items.splice(i,1); }
   else if(i>=0) S.books.items[i].text=t;
-  else S.books.items.push({id:'b'+uid6(),text:t,year:+ds.slice(0,4),date:ds,fromDay:true,star:false,rec:null});
+  else S.books.items.push({id:'b'+uid6(),text:t,year:+ds.slice(0,4),date:ds,fromDay:true,rec:null});
   markDirty('books');
 }
 /* ---------- BOOKS ---------- */
@@ -458,20 +510,25 @@ function renderBooks(){
     h('ol',{style:'margin:6px 0 0;padding-left:22px'},recs(t).map(b=>h('li',{text:b.text+(b.year?'  ·  '+b.year:'')}))));
   const years=[...new Set(items.map(b=>b.year??0))].sort((a,b)=>b-a);
   const q=bookQuery.toLowerCase();
-  const row=b=>{
-    const st=h('button',{class:'btn ghost small','aria-label':b.star?'Unstar':'Star',title:'Star',style:`font-size:1.1rem;color:${b.star?'var(--gold)':'var(--muted)'}`,onclick:()=>{b.star=!b.star;save();render();}},b.star?'★':'☆');
+  const row=(b,noDelete)=>{
     const tx=h('textarea',{class:'goaltext',rows:'1',value:b.text,'aria-label':'Book',oninput:()=>{autosize(tx);b.text=tx.value;save();}});
-    const rs=h('select',{'aria-label':'Recommendation',style:'width:auto;font-size:.8rem;padding:4px 6px',onchange:()=>{b.rec=rs.value||null;save();render();}},h('option',{value:''},'–'),h('option',{value:'banger'},'Banger'),h('option',{value:'good'},'Pretty good'));
+    const rs=h('select',{'aria-label':'Recommendation',style:'width:auto;font-size:.8rem;padding:4px 6px',onchange:()=>{b.rec=rs.value||null;b.star=false;save();render();}},h('option',{value:''},'–'),h('option',{value:'banger'},'Banger'),h('option',{value:'good'},'Pretty good'));
     rs.value=b.rec||'';
-    return h('div',{class:'goal'},st,tx,rs,h('button',{class:'btn ghost small','aria-label':'Remove book',onclick:()=>{const i=items.indexOf(b);if(i>=0)items.splice(i,1);save();render();}},'×'));
+    return h('div',{class:'goal'},tx,rs,noDelete===true?null:h('button',{class:'btn ghost small','aria-label':'Remove book',onclick:()=>{const i=items.indexOf(b);if(i>=0)items.splice(i,1);save();render();}},'×'));
   };
   const nt=h('input',{type:'text',placeholder:'Author, Title',id:'newbook',onkeydown:e=>{if(e.key==='Enter'){e.preventDefault();addB();}}});
   const ny=h('input',{type:'number',value:String(new Date().getFullYear()),style:'width:90px','aria-label':'Year'});
-  const addB=()=>{const t=nt.value.trim();if(!t)return;items.push({id:'b'+uid6(),text:t,year:+ny.value||null,date:todayStr(),star:false,rec:null});save();render();};
+  const addB=()=>{const t=nt.value.trim();if(!t)return;items.push({id:'b'+uid6(),text:t,year:+ny.value||null,date:todayStr(),rec:null});save();render();};
   const search=h('input',{type:'text',placeholder:'Search your books',value:bookQuery,'aria-label':'Search books',oninput:()=>{bookQuery=search.value;const pos=search.selectionStart;render();const s2=document.getElementById('booksearch');if(s2){s2.focus();s2.setSelectionRange(pos,pos);}}});
   search.id='booksearch';
+  const wasStarred=items.filter(b=>b.star&&!b.rec);
+  const starCard=wasStarred.length?h('section',{class:'card',style:'border-color:var(--gold)'},h('h2',{text:`Starred before, not rated (${wasStarred.length})`}),
+    h('div',{class:'note',text:'Stars are gone. Rate any of these you’d recommend, then clear the rest. Clearing only removes them from this list, not from your books.'}),
+    wasStarred.map(b=>row(b,true)),
+    h('button',{class:'btn small',style:'align-self:flex-start',onclick:()=>{wasStarred.forEach(b=>{b.star=false;});save();render();}},'Clear this list')):null;
   return h('div',{},
     h('div',{class:'stack'},
+      starCard,
       h('section',{class:'card'},h('h2',{text:'Books I’d recommend'}),h('div',{class:'cards2'},recList('Absolute bangers','banger'),recList('Pretty good','good'))),
       h('section',{class:'card'},h('h2',{text:'Add a book'}),h('div',{class:'inline',style:'flex-wrap:wrap'},nt,ny,h('button',{class:'btn primary',onclick:addB},'Add')),
         h('div',{class:'note',text:'Books you enter under “Finished a book” on the Day page are added here automatically.'})),
@@ -480,24 +537,33 @@ function renderBooks(){
           const list=items.filter(b=>(b.year??0)===y&&(!q||b.text.toLowerCase().includes(q))).sort((a,b)=>(a.date||'').localeCompare(b.date||'')||(a.order||0)-(b.order||0));
           if(!list.length) return null;
           return h('div',{style:'display:flex;flex-direction:column;gap:6px;margin-top:8px'},
-            h('h2',{text:`${y||'Undated'} · ${list.length} book${list.length===1?'':'s'}${q?'':` · ${list.filter(b=>b.star).length} starred`}`}),
-            list.map(row));
+            h('h2',{text:`${y||'Undated'} · ${list.length} book${list.length===1?'':'s'}`}),
+            list.map(b=>row(b)));
         }))));
 }
 
 /* ---------- shared editors ---------- */
-const STATUS=['open','done','partial','notdone','dropped'];
-const STATUS_L={open:'To do',done:'Done',partial:'Partly',notdone:'Not done',dropped:'Dropped'};
-function goalEditor(getList,save){
+function goalEditor(getList,save,carry){
   const list=getList();
-  const add=h('input',{type:'text',placeholder:'Add a goal',onkeydown:e=>{if(e.key==='Enter'){e.preventDefault();doAdd();}}});
+  const add=h('input',{type:'text',placeholder:'Add a goal','aria-label':'Add a goal',onkeydown:e=>{if(e.key==='Enter'){e.preventDefault();doAdd();}}});
   const doAdd=()=>{const t=add.value.trim();if(!t)return;save(l=>l.push({id:uid6(),text:t,status:'open'}));render();};
-  return h('div',{style:'display:flex;flex-direction:column;gap:8px'},
-    list.map((g,i)=>{const inp=h('textarea',{class:'goaltext',rows:'1',value:g.text,'aria-label':'Goal',oninput:()=>{autosize(inp);save(l=>{l[i].text=inp.value;});}});
-      const st=h('button',{class:'status '+g.status,title:'Change status',onclick:()=>{save(l=>{l[i].status=STATUS[(STATUS.indexOf(l[i].status)+1)%STATUS.length];});render();}},STATUS_L[g.status]||'To do');
-      return h('div',{class:'goal'},st,inp,h('button',{class:'btn ghost small','aria-label':'Remove goal',onclick:()=>{save(l=>l.splice(i,1));render();}},'×'));}),
-    h('div',{class:'inline'},add,h('button',{class:'btn',onclick:doAdd},'Add')),
-    list.length?h('div',{class:'note',text:'Tap the status to cycle: To do → Done → Partly → Not done → Dropped.'}):null);
+  return h('div',{style:'display:flex;flex-direction:column;gap:10px'},
+    list.map((g,i)=>{
+      const inp=h('textarea',{class:'goaltext',rows:'1',value:g.text,'aria-label':'Goal',oninput:()=>{autosize(inp);save(l=>{l[i].text=inp.value;});}});
+      const tk=h('button',{class:'tick','aria-pressed':String(g.status==='done'),'aria-label':'Done: '+g.text,onclick:()=>{save(l=>{l[i].status=l[i].status==='done'?'open':'done';});render();}},h('span',{class:'box'}));
+      const refl=h('div',{style:'width:100%'});
+      const openRefl=focus=>{const ta=h('textarea',{rows:'1',value:g.note||'',placeholder:'How did it go?','aria-label':'Reflection on '+g.text,oninput:()=>{autosize(ta);save(l=>{l[i].note=ta.value;});}});refl.replaceChildren(ta);if(focus){autosize(ta);ta.focus();}};
+      if(g.note) openRefl(); else refl.append(h('button',{class:'btn ghost small',style:'padding-left:0',onclick:()=>openRefl(true)},'+ Add reflection'));
+      return h('div',{class:'gwrap'},
+        h('div',{class:'goal'},tk,inp,h('button',{class:'btn ghost small','aria-label':'Remove goal',onclick:()=>{save(l=>l.splice(i,1));render();}},'×')),
+        h('div',{class:'gsub'},refl,carry&&g.text.trim()?carry(g):null));}),
+    h('div',{class:'inline'},add,h('button',{class:'btn',onclick:doAdd},'Add')));
+}
+function carryButton(g,ym){ // copies a goal into the following month, unticked and without its reflection
+  const [y,mo]=ym.split('-').map(Number), next=ymd(new Date(y,mo,1)).slice(0,7), name=MONTHS[mo%12];
+  const there=(getMonth(next)?.goals||[]).some(x=>x.from===g.id||x.text.trim()===g.text.trim());
+  if(there) return h('span',{class:'note',text:`✓ In ${name}’s goals`});
+  return h('button',{class:'btn small',onclick:()=>{const m=ensureMonth(next);m.goals=m.goals||[];m.goals.push({id:uid6(),text:g.text.trim(),status:'open',from:g.id});markDirty();render();}},`→ Carry over to ${name}`);
 }
 function textField(label,id,val,onInput,placeholder){
   const ta=h('textarea',{id,placeholder:placeholder||'',value:val||'',oninput:()=>{autosize(ta);onInput(ta.value);}});
@@ -516,7 +582,7 @@ function habitsFor(days,pred,current){ // has data in the period, or active whil
 function tally(days){
   const t={};
   for(const hb of habits()){
-    const r={hb,days:0,total:0,best:0,opts:{},items:[],pts:[]};
+    const r={hb,days:0,total:0,best:0,opts:{},items:[]};
     for(const {ds,d} of days){
       const v=d.v?.[hb.id]; if(!hasVal(hb,v)) continue;
       r.days++;
@@ -524,7 +590,6 @@ function tally(days){
       if(hb.type==='sets'){const n=setNums(v);r.total+=n.reduce((a,b)=>a+b,0);r.best=Math.max(r.best,...n,0);}
       if(hb.type==='multi') for(const o of v) r.opts[o]=(r.opts[o]||0)+1;
       if(hb.type==='text') r.items.push({ds,text:v});
-      if(hb.type==='measure') r.pts.push({ds,v:+v});
     }
     t[hb.id]=r;
   }
@@ -536,41 +601,33 @@ function barList(obj){
   return h('div',{class:'bars'},e.map(([k,n])=>h('div',{class:'brow'},h('span',{text:k}),h('span',{class:'track'},h('i',{style:`width:${n/max*100}%`})),h('span',{class:'v',text:n}))));
 }
 function fmtD(ds,withMonth=true){const d=parseD(ds);return `${DOW[d.getDay()].slice(0,3)} ${d.getDate()}${withMonth?' '+MON3[d.getMonth()]:''}`;}
-function lineChart(pts,xOf,xMax,unit,xLabels){
-  const W=320,H=120,P={l:34,r:12,t:12,b:20};
-  const ys=pts.map(p=>p.v); let mn=Math.min(...ys),mx=Math.max(...ys); if(mn===mx){mn-=1;mx+=1;} const padY=(mx-mn)*.15; mn-=padY; mx+=padY;
-  const X=x=>P.l+(W-P.l-P.r)*(xMax<=1?0.5:x/(xMax-1)), Y=v=>P.t+(H-P.t-P.b)*(1-(v-mn)/(mx-mn));
-  const d=pts.map((p,i)=>`${i?'L':'M'}${X(xOf(p)).toFixed(1)},${Y(p.v).toFixed(1)}`).join('');
-  const last=pts[pts.length-1];
-  const ticks=[mn+padY,(mn+mx)/2,mx-padY];
-  return s('svg',{viewBox:`0 0 ${W} ${H}`,width:'100%',role:'img','aria-label':'Chart'},
-    ticks.map(tv=>[s('line',{x1:P.l,x2:W-P.r,y1:Y(tv),y2:Y(tv),stroke:'var(--line)','stroke-width':1}),s('text',{x:P.l-4,y:Y(tv)+3,'text-anchor':'end'},(+tv.toFixed(1)).toString())]),
-    (xLabels||[]).map(([x,l])=>s('text',{x:X(x),y:H-5,'text-anchor':'middle'},l)),
-    s('path',{d,fill:'none',stroke:'var(--accent)','stroke-width':2,'stroke-linejoin':'round','stroke-linecap':'round'}),
-    pts.map(p=>s('circle',{cx:X(xOf(p)),cy:Y(p.v),r:2,fill:'var(--accent)'})),
-    s('circle',{cx:X(xOf(last)),cy:Y(last.v),r:4.5,fill:'var(--gold)',stroke:'var(--surface)','stroke-width':1.5}));
-}
-function detailCards(t,days,xOf,xMax,xLabels,dateFmt,yearView){
+function detailCards(t,dateFmt,yearView){ // the year view leaves out paused habits and removed options
   const cards=[];
   for(const hb of habits()){
-    const r=t[hb.id]; if(!r.days) continue;
-    if(hb.type==='multi') cards.push(h('section',{class:'card'},h('h2',{text:hb.label}),h('div',{class:'note',text:`${r.days} days`}),barList(r.opts)));
+    const r=t[hb.id]; if(!r.days||hb.type==='measure'||(yearView&&!hb.active)) continue;
+    if(hb.type==='multi'){
+      const shown=Object.entries(r.opts).filter(([o])=>!yearView||(hb.options||[]).includes(o));
+      const hidden=shown.length<Object.keys(r.opts).length;
+      if(shown.length) cards.push(h('section',{class:'card'},h('h2',{text:hb.label}),h('div',{class:'note',text:`${r.days} days${hidden?', including types you no longer track':''}`}),barList(Object.fromEntries(shown))));
+    }
     if(hb.type==='count'||hb.type==='sets') cards.push(h('section',{class:'card'},h('h2',{text:hb.label}),h('div',{class:'tiles'},
       h('div',{class:'tile'},h('div',{class:'n',text:r.total}),h('div',{class:'t',text:hb.type==='sets'?'total reps':'total'})),
       h('div',{class:'tile'},h('div',{class:'n',text:r.best}),h('div',{class:'t',text:hb.type==='sets'?'best set':'best day'})),
       h('div',{class:'tile'},h('div',{class:'n',text:r.days}),h('div',{class:'t',text:'days'})))));
     if(hb.type==='text'&&!(yearView&&hb.id==='book'&&(S.books.items||[]).some(b=>b.year===yearView))) cards.push(h('section',{class:'card'},h('h2',{text:`${hb.label} (${r.items.length})`}),h('ul',{style:'margin:0;padding-left:18px'},r.items.map(it=>h('li',{},it.text,h('span',{class:'muted',text:'  '+dateFmt(it.ds)}))))));
-    if(hb.type==='measure'){
-      const f=r.pts[0],l=r.pts[r.pts.length-1],diff=l.v-f.v;
-      cards.push(h('section',{class:'card'},h('h2',{text:hb.label}),
-        h('div',{class:'note',text:r.pts.length>1?`${f.v} → ${l.v} ${hb.unit||''} (${diff>0?'+':''}${diff.toFixed(1)})`:`${l.v} ${hb.unit||''} on ${dateFmt(l.ds)}`}),
-        r.pts.length>1?lineChart(r.pts,xOf,xMax,hb.unit,xLabels):null));
-    }
   }
   return cards;
 }
 
 /* ---------- MONTH ---------- */
+function intentionsPanel(y){
+  const yr=S.years[y]||{}, goals=(yr.goals||[]).filter(g=>g.text);
+  const part=(l,t)=>t&&t.trim()?h('div',{},h('div',{class:'note',style:'font-weight:600',text:l}),h('div',{class:'prewrap',text:t})):null;
+  if(!goals.length&&!(yr.who||'').trim()&&!(yr.focus||'').trim()) return null;
+  return h('section',{class:'card'},h('details',{},h('summary',{text:`Intentions for ${y}`}),
+    h('div',{style:'display:flex;flex-direction:column;gap:12px;margin-top:12px'},part('Who I want to be',yr.who),part('What I want to focus on',yr.focus),
+      goals.length?h('div',{},h('div',{class:'note',style:'font-weight:600',text:'Goals for the year'}),h('ul',{style:'margin:4px 0 0;padding-left:18px'},goals.map(g=>h('li',{class:g.status==='done'?'muted':'',text:g.text+(g.status==='done'?' ✓':'')})))):null)));
+}
 function renderMonth(){
   const ym=curMonth, [y,mo]=ym.split('-').map(Number), n=dim(y,mo), el=elapsed(ym), m=getMonth(ym)||{};
   const shift=k=>{const d=new Date(y,mo-1+k,1);curMonth=ymd(d).slice(0,7);render();};
@@ -579,22 +636,22 @@ function renderMonth(){
   const succ=days.flatMap(x=>(x.d.successes||[]).filter(s=>s&&s.trim()).map(s=>({ds:x.ds,s})));
   const goals=m.goals||[]; const gDone=goals.filter(g=>g.status==='done').length;
   const today=todayStr();
-  const gh=habitsFor(days,isHabit,ym>=today.slice(0,7));
+  const gh=habitsFor(days,isHabit,ym>=today.slice(0,7)); const spans=habitSpans();
+  const sc=Object.fromEntries(gh.map(hb=>[hb.id,score(hb,ym,spans[hb.id])])); const anyT=gh.some(hb=>sc[hb.id].target);
   const saveM=fn=>{const mm=ensureMonth(ym);fn(mm);markDirty('m-'+ym);};
 
   // grid
   const head=h('tr',{},h('th',{class:'h'},''),Array.from({length:n},(_,i)=>{const d=new Date(y,mo-1,i+1);return h('th',{title:DOW[d.getDay()]},d.getDay()===1?h('b',{},i+1):String(i+1));}),h('th',{},''));
   const body=gh.map(hb=>{
-    let c=0;
     const cells=Array.from({length:n},(_,i)=>{
-      const ds=`${ym}-${pad(i+1)}`, on=hasVal(hb,m.days?.[pad(i+1)]?.v?.[hb.id]); if(on)c++;
+      const ds=`${ym}-${pad(i+1)}`, on=hasVal(hb,m.days?.[pad(i+1)]?.v?.[hb.id]);
       const fut=ds>today;
       return h('td',{},h('button',{class:`cell${on?' on':''}${fut?' future':''}${ds===today?' today':''}`,title:`${hb.label}, ${fmtD(ds)}${on?': yes':''}`,'aria-label':`${hb.label}, ${fmtD(ds)}${on?', done':''}`,onclick:fut?null:()=>{cur=ds;view='day';render();window.scrollTo(0,0);}}));
     });
-    return h('tr',{},h('th',{class:'h',text:hb.label}),cells,h('td',{class:'cnt',text:`${c}/${el||n}`}));
+    return h('tr',{},h('th',{class:'h',text:hb.label}),cells,h('td',{class:'cnt',text:sc[hb.id].target?`${sc[hb.id].c}/${sc[hb.id].of} target`:sc[hb.id].of?`${sc[hb.id].c}/${sc[hb.id].of}`:"–"}));
   });
 
-  const sorted=gh.map(hb=>({hb,p:el?t[hb.id].days/el:0})).sort((a,b)=>b.p-a.p);
+  const sorted=gh.filter(hb=>sc[hb.id].due).map(hb=>({hb,p:share(sc[hb.id].c,sc[hb.id].due)})).sort((a,b)=>b.p-a.p);
   const strongest=sorted.slice(0,3).filter(x=>x.p>0), weakest=sorted.slice(-3).reverse().filter(x=>!strongest.includes(x));
 
   const byDay={}; for(const x of succ)(byDay[x.ds]=byDay[x.ds]||[]).push(x.s);
@@ -602,24 +659,23 @@ function renderMonth(){
   return h('div',{},
     periodBar(`${MONTHS[mo-1]} ${y}`,el<n&&el>0?`Day ${el} of ${n}`:'',()=>shift(-1),()=>shift(1)),
     h('div',{class:'stack'},
-      h('section',{class:'card'},h('h2',{text:'Goals for the month'}),goalEditor(()=>getMonth(ym)?.goals||[],fn=>saveM(mm=>{mm.goals=mm.goals||[];fn(mm.goals);}))),
+      intentionsPanel(y),
+      h('section',{class:'card'},h('h2',{text:'Goals for the month'}),goalEditor(()=>getMonth(ym)?.goals||[],fn=>saveM(mm=>{mm.goals=mm.goals||[];fn(mm.goals);}),g=>carryButton(g,ym))),
       h('div',{class:'tiles'},
         h('div',{class:'tile'},h('div',{class:'n',text:`${gDone}/${goals.length}`}),h('div',{class:'t',text:'goals done'})),
         h('div',{class:'tile'},h('div',{class:'n',text:succ.length}),h('div',{class:'t',text:'successes noted'})),
         h('div',{class:'tile'},h('div',{class:'n',text:`${logged}/${el||n}`}),h('div',{class:'t',text:'days logged'}))),
       gh.length?h('section',{class:'card'},h('h2',{text:'Habits, day by day'}),h('div',{class:'scroll'},h('table',{class:'grid'},h('thead',{},head),h('tbody',{},body))),
-        h('div',{class:'note',text:'Mondays in bold. Tap a square to open that day.'}),
+        h('div',{class:'note',text:'Mondays in bold. Tap a square to open that day. Counts start from the day you added a habit.'+(anyT?' Habits with a monthly target are counted against it.':'')}),
         el&&strongest.length?h('div',{style:'display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px'},
           h('div',{},h('div',{class:'note',style:'font-weight:600',text:'Most consistent'}),h('ul',{style:'margin:4px 0 0;padding-left:18px'},strongest.map(x=>h('li',{text:`${x.hb.label} · ${Math.round(x.p*100)}%`})))),
           weakest.length?h('div',{},h('div',{class:'note',style:'font-weight:600',text:'Least consistent'}),h('ul',{style:'margin:4px 0 0;padding-left:18px'},weakest.map(x=>h('li',{text:`${x.hb.label} · ${Math.round(x.p*100)}%`})))):null):null):null,
-      h('div',{class:'cards2'},detailCards(t,days,p=>+p.ds.slice(8)-1,n,[[0,'1'],[Math.floor(n/2)-1,String(Math.floor(n/2))],[n-1,String(n)]],ds=>fmtD(ds))),
+      h('div',{class:'cards2'},detailCards(t,ds=>fmtD(ds))),
       h('section',{class:'card'},h('h2',{text:`Successes (${succ.length})`}),
         succ.length?Object.keys(byDay).sort().map(ds=>h('div',{class:'daygroup'},h('div',{class:'d',text:fmtD(ds)}),h('ul',{},byDay[ds].map(x=>h('li',{text:x}))))):h('div',{class:'note',text:'Successes you add on the Day page collect here.'})),
       h('section',{class:'card'},h('h2',{text:'Month review'}),
         textField('What went well','rv-well',m.review?.well,v=>saveM(mm=>{mm.review=mm.review||{};mm.review.well=v;})),
-        textField('What went less well','rv-less',m.review?.less,v=>saveM(mm=>{mm.review=mm.review||{};mm.review.less=v;})),
-        textField('Carry into next month','rv-next',m.review?.next,v=>saveM(mm=>{mm.review=mm.review||{};mm.review.next=v;})),
-        textField('Notes','rv-notes',m.notes,v=>saveM(mm=>{mm.notes=v;})))));
+        textField('What went less well','rv-less',m.review?.less,v=>saveM(mm=>{mm.review=mm.review||{};mm.review.less=v;})))));
 }
 
 /* ---------- YEAR ---------- */
@@ -627,28 +683,24 @@ function renderYear(){
   const y=curYear, yr=S.years[y]||{}, yms=Array.from({length:12},(_,i)=>`${y}-${pad(i+1)}`);
   const days=collectDays(yms), t=tally(days);
   const saveY=fn=>{const yy=ensureYear(y);fn(yy);markDirty('y-'+y);};
-  const gh=habitsFor(days,isHabit,y>=+todayStr().slice(0,4));
+  const gh=habitsFor(days,hb=>isHabit(hb)&&hb.active,y>=+todayStr().slice(0,4)); const spans=habitSpans();
   const succN=days.reduce((a,x)=>a+(x.d.successes||[]).filter(s=>s&&s.trim()).length,0);
-  const mGoals=yms.map(ym=>S.months[ym]?.goals||[]); const allG=mGoals.flat(); const gDone=allG.filter(g=>g.status==='done').length;
+  const yGoals=yr.goals||[]; const gDone=yGoals.filter(g=>g.status==='done').length;
   const logged=days.filter(x=>dayLogged(x.d)).length;
   const elY=yms.reduce((a,ym)=>a+elapsed(ym),0);
 
   const table=h('table',{class:'grid'},
     h('thead',{},h('tr',{},h('th',{class:'h'},''),MON3.map(m=>h('th',{text:m})),h('th',{text:'Year'}))),
     h('tbody',{},gh.map(hb=>{
-      let tot=0;
+      let done=0,due=0;
       const cells=yms.map((ym,i)=>{
-        const e=elapsed(ym); const c=collectDays([ym]).filter(x=>hasVal(hb,x.d.v?.[hb.id])).length; tot+=c;
-        if(!e) return h('td',{class:'pc',style:'color:var(--muted)'},'');
-        const p=c/e;
-        return h('td',{class:'pc',title:`${hb.label}, ${MONTHS[i]}: ${c} of ${e} days`,style:`background:color-mix(in srgb,var(--accent) ${Math.round(p*85)}%,var(--bg));color:${p>.55?'var(--surface)':'var(--ink)'}`,onclick:()=>{curMonth=ym;view='month';render();window.scrollTo(0,0);}},Math.round(p*100)+'%');
+        const x=score(hb,ym,spans[hb.id]);
+        if(!x.due) return h('td',{class:'pc',style:'color:var(--muted)'},'');
+        done+=Math.min(x.c,x.due); due+=x.due; const p=share(x.c,x.of);
+        return h('td',{class:'pc',title:`${hb.label}, ${MONTHS[i]}: ${x.c} of ${x.of} ${x.target?'(monthly target)':'days'}`,style:`background:color-mix(in srgb,var(--accent) ${Math.round(p*85)}%,var(--bg));color:${p>.55?'var(--surface)':'var(--ink)'}`,onclick:()=>{curMonth=ym;view='month';render();window.scrollTo(0,0);}},Math.round(p*100)+'%');
       });
-      return h('tr',{},h('th',{class:'h',text:hb.label}),cells,h('td',{class:'cnt',text:elY?Math.round(tot/elY*100)+'%':'–'}));
+      return h('tr',{},h('th',{class:'h',text:hb.label}),cells,h('td',{class:'cnt',text:due?Math.round(done/due*100)+'%':'–'}));
     })));
-
-  const doy=ds=>{const d=parseD(ds);return Math.round((d-new Date(y,0,1))/864e5);};
-  const nDays=(new Date(y+1,0,1)-new Date(y,0,1))/864e5;
-  const xl=[[0,'Jan'],[doy(`${y}-04-01`),'Apr'],[doy(`${y}-07-01`),'Jul'],[doy(`${y}-10-01`),'Oct']];
 
   return h('div',{},
     periodBar(String(y),'',()=>{curYear--;render();},()=>{curYear++;render();}),
@@ -658,17 +710,14 @@ function renderYear(){
         textField('What I want to focus on','yr-focus',yr.focus,v=>saveY(yy=>{yy.focus=v;})),
         h('div',{class:'field'},h('label',{text:'Goals for the year'}),goalEditor(()=>S.years[y]?.goals||[],fn=>saveY(yy=>{yy.goals=yy.goals||[];fn(yy.goals);})))),
       h('div',{class:'tiles'},
-        h('div',{class:'tile'},h('div',{class:'n',text:`${gDone}/${allG.length}`}),h('div',{class:'t',text:'monthly goals done'})),
+        h('div',{class:'tile'},h('div',{class:'n',text:`${gDone}/${yGoals.length}`}),h('div',{class:'t',text:'yearly goals done'})),
         h('div',{class:'tile'},h('div',{class:'n',text:succN}),h('div',{class:'t',text:'successes noted'})),
         h('div',{class:'tile'},h('div',{class:'n',text:`${logged}`}),h('div',{class:'t',text:`days logged of ${elY}`}))),
-      gh.length?h('section',{class:'card'},h('h2',{text:'Habits, month by month'}),h('div',{class:'scroll'},table),h('div',{class:'note',text:'Share of days in each month. Tap a month to open it.'})):null,
+      gh.length?h('section',{class:'card'},h('h2',{text:'Habits, month by month'}),h('div',{class:'scroll'},table),h('div',{class:'note',text:'Share of days in each month, or of your monthly target where you set one. Counted from the day you added a habit. Paused habits are not shown. Tap a month to open it.'})):null,
       (()=>{const bl=(S.books.items||[]).filter(b=>b.year===y).sort((a,b)=>(a.date||'').localeCompare(b.date||'')||(a.order||0)-(b.order||0));
-        return bl.length?h('section',{class:'card'},h('h2',{text:`Books read (${bl.length})`}),h('ol',{style:'margin:0;padding-left:22px'},bl.map(b=>h('li',{},b.text,b.star?h('span',{style:'color:var(--gold)',text:' ★'}):null,b.rec?h('span',{class:'muted',text:b.rec==='banger'?'  · absolute banger':'  · pretty good'}):null))),
+        return bl.length?h('section',{class:'card'},h('h2',{text:`Books read (${bl.length})`}),h('ol',{style:'margin:0;padding-left:22px'},bl.map(b=>h('li',{},b.text,b.rec?h('span',{class:'muted',text:b.rec==='banger'?'  · absolute banger':'  · pretty good'}):null))),
           h('button',{class:'btn small',style:'align-self:flex-start',onclick:()=>{view='books';render();window.scrollTo(0,0);}},'Open reading list')):null;})(),
-      h('div',{class:'cards2'},detailCards(t,days,p=>doy(p.ds),nDays,xl,ds=>fmtD(ds),y)),
-      h('section',{class:'card'},h('h2',{text:'Monthly goals'}),
-        yms.some((_,i)=>mGoals[i].length)?yms.map((ym,i)=>mGoals[i].length?h('div',{class:'daygroup'},h('div',{class:'d',text:`${MONTHS[i]} · ${mGoals[i].filter(g=>g.status==='done').length}/${mGoals[i].length}`}),
-          h('ul',{},mGoals[i].map(g=>h('li',{class:g.status==='dropped'?'muted':''},g.text,h('span',{class:'muted',text:'  '+STATUS_L[g.status]}))))):null):h('div',{class:'note',text:'Goals you set on each Month page collect here.'})),
+      h('div',{class:'cards2'},detailCards(t,ds=>fmtD(ds),y)),
       h('section',{class:'card'},h('h2',{text:`Review of ${y}`}),
         textField('What went well','yv-well',yr.review?.well,v=>saveY(yy=>{yy.review=yy.review||{};yy.review.well=v;})),
         textField('What went less well','yv-less',yr.review?.less,v=>saveY(yy=>{yy.review=yy.review||{};yy.review.less=v;})),
@@ -681,26 +730,31 @@ function renderSettings(){
   const list=habits();
   const save=fn=>{fn(S.settings.habits);markDirty('settings');};
   const usage=id=>{let n=0;for(const m of Object.values(S.months))for(const d of Object.values(m.days||{}))if(d.v&&d.v[id]!=null&&d.v[id]!==''&&d.v[id]!==false)n++;return n;};
+  const step=(i,d)=>{let j=i+d;while(list[j]&&list[j].type==='measure')j+=d;return list[j]?j:-1;}; // neighbour, skipping hidden measurements
+  const move=(i,j)=>{save(l=>{[l[i],l[j]]=[l[j],l[i]];});render();};
+  const thisMonth=todayStr().slice(0,7);
   const rows=list.map((hb,i)=>{
+    if(hb.type==='measure') return null;
+    const up=step(i,-1), down=step(i,1);
     const lbl=h('input',{type:'text',value:hb.label,'aria-label':'Habit name',oninput:()=>save(l=>{l[i].label=lbl.value;})});
     const type=h('select',{'aria-label':'Type',onchange:()=>{save(l=>{l[i].type=type.value;if(type.value==='multi'&&!l[i].options)l[i].options=[];});render();}},Object.entries(TYPES).map(([k,v])=>h('option',{value:k},v)));
     type.value=hb.type;
     const used=usage(hb.id);
     const extra=hb.type==='multi'?h('input',{type:'text',value:(hb.options||[]).join(', '),placeholder:'Options, separated by commas','aria-label':'Options',onchange:e=>save(l=>{l[i].options=e.target.value.split(',').map(x=>x.trim()).filter(Boolean);})})
-      :hb.type==='measure'?h('input',{type:'text',value:hb.unit||'',placeholder:'Unit, e.g. kg',style:'width:110px','aria-label':'Unit',oninput:e=>save(l=>{l[i].unit=e.target.value;})})
       :hb.type==='text'?h('input',{type:'text',value:hb.placeholder||'',placeholder:'Hint shown in the box','aria-label':'Hint',oninput:e=>save(l=>{l[i].placeholder=e.target.value;})}):null;
     return h('div',{class:'hed'+(hb.active?'':' paused')},
-      h('div',{class:'ord'},h('button',{class:'btn small',disabled:i===0,'aria-label':'Move up',onclick:()=>{save(l=>{[l[i-1],l[i]]=[l[i],l[i-1]];});render();}},'▲'),h('button',{class:'btn small',disabled:i===list.length-1,'aria-label':'Move down',onclick:()=>{save(l=>{[l[i+1],l[i]]=[l[i],l[i+1]];});render();}},'▼')),
+      h('div',{class:'ord'},h('button',{class:'btn small',disabled:up<0,'aria-label':'Move up',onclick:()=>move(i,up)},'▲'),h('button',{class:'btn small',disabled:down<0,'aria-label':'Move down',onclick:()=>move(i,down)},'▼')),
       h('div',{class:'main'},lbl,
         h('div',{class:'meta'},type,
-          h('button',{class:'btn small',onclick:()=>{save(l=>{l[i].active=!l[i].active;});render();}},hb.active?'Pause':'Resume'),
+          h('button',{class:'btn small',onclick:()=>{save(l=>setActive(l[i],!l[i].active));render();}},hb.active?'Pause':'Resume'),
           hb.active?null:h('span',{class:'pill',text:'Paused'}),
           used?h('span',{class:'pill',text:`${used} days of history`}):h('button',{class:'btn small ghost',onclick:()=>{save(l=>l.splice(i,1));render();}},'Delete')),
-        extra));
+        extra,
+        isHabit(hb)?h('label',{class:'inline note'},'Monthly target',h('input',{type:'number',min:'1',max:'31',inputmode:'numeric',placeholder:'none',style:'width:76px',value:targetFor(hb,thisMonth)??'',onchange:e=>{const n=Math.min(31,Math.max(0,Math.round(+e.target.value||0)))||null;save(l=>setTarget(l[i],n));e.target.value=n??'';}}),'days'):null));
   });
   const nl=h('input',{type:'text',placeholder:'New habit, e.g. Journaling',id:'newhab'});
   const nt=h('select',{'aria-label':'Type for new habit'},Object.entries(TYPES).map(([k,v])=>h('option',{value:k},v)));
-  const addH=()=>{const t=nl.value.trim();if(!t)return;const id=t.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,24)+'-'+uid6();save(l=>l.push({id,label:t,type:nt.value,active:true,...(nt.value==='multi'?{options:[]}:{})}));render();};
+  const addH=()=>{const t=nl.value.trim();if(!t)return;const id=t.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,24)+'-'+uid6();save(l=>l.push({id,label:t,type:nt.value,active:true,start:todayStr(),...(nt.value==='multi'?{options:[]}:{})}));render();};
 
   const bkMsg=h('div',{class:'note'});
   const impMsg=h('div',{class:'note',style:'font-weight:600',text:flashMsg}); flashMsg='';
@@ -724,7 +778,7 @@ function renderSettings(){
   return h('div',{},
     h('div',{class:'stack'},
       h('section',{class:'card'},h('h2',{text:'Habits you track'}),
-        h('div',{class:'note',text:'Pausing hides a habit from the Day page but keeps its history in summaries. Habits with history can be paused, not deleted. Renaming keeps the history.'}),
+        h('div',{class:'note',text:'Pausing hides a habit from the Day and Year pages; past months still show it, and nothing is deleted. Removing an option hides it from the Year page in the same way. A monthly target is the number of days you’re aiming for; a change applies from this month on, and habits without one are measured against every day. Habits with history can be paused, not deleted. Renaming keeps the history.'}),
         h('div',{},rows),
         h('div',{class:'inline',style:'flex-wrap:wrap'},nl,nt,h('button',{class:'btn primary',onclick:addH},'Add habit'))),
       h('section',{class:'card'},h('h2',{text:'Types'}),
@@ -733,15 +787,14 @@ function renderSettings(){
           h('li',{text:'Count: a number, done when above zero.'}),
           h('li',{text:'Sets: reps as you write them, e.g. 8,6,5. Summaries show best set and total reps (pull-ups).'}),
           h('li',{text:'Options: pick any of a set (exercise, social, German).'}),
-          h('li',{text:'Text: done when filled in (book finished).'}),
-          h('li',{text:'Measurement: a number that is charted, not counted as a habit (weight).'}))),
+          h('li',{text:'Text: done when filled in (book finished).'}))),
       h('section',{class:'card'},h('h2',{text:'Backup and export'}),
         h('div',{class:'note',text:'Everything you enter is stored only on this device. Save a backup regularly and keep it in iCloud Drive or Files. If this device or its browser data is lost, the backup is the only copy.'}),
         h('div',{class:'inline',style:'flex-wrap:wrap'},h('button',{class:'btn primary',onclick:()=>saveBackup(bkMsg)},'Save backup'),h('button',{class:'btn',onclick:csv},'Export habits as CSV')),bkMsg,
         h('div',{class:'note',text:backupLine()}),
         h('div',{class:'field'},h('label',{text:'Restore or import'}),
           h('div',{class:'inline'},h('button',{class:'btn',onclick:()=>fileIn.click()},'Choose a backup file…'),fileIn)),
-        h('div',{class:'note',text:'Importing merges: anything already in the app is kept, and missing days, goals and books are added. Use it to move your log to a new phone or to your laptop.'}),
+        h('div',{class:'note',text:'Importing merges: anything already in the app is kept, and missing days, goals and books are added. On a new device, your habit setup is restored too. Use it to move your log to a new phone or to your laptop.'}),
         impMsg)));
 }
 
