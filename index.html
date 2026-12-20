@@ -220,6 +220,7 @@ const GOAL_FIX=g=>{ if(g.status!=='done') g.status='open'; return g; };
 function normalise(S){ // brings older data into the current shape; safe to run repeatedly
   for(const m of Object.values(S.months||{})){ delete m.notes; if(m.review) delete m.review.next; (m.goals||[]).forEach(GOAL_FIX); }
   for(const y of Object.values(S.years||{})) (y.goals||[]).forEach(GOAL_FIX);
+  for(const b of S.books?.items||[]) delete b.star;
 }
 const monthKey=ds=>ds.slice(0,7);
 const getMonth=ym=>S.months[ym];
@@ -510,25 +511,19 @@ function renderBooks(){
     h('ol',{style:'margin:6px 0 0;padding-left:22px'},recs(t).map(b=>h('li',{text:b.text+(b.year?'  ·  '+b.year:'')}))));
   const years=[...new Set(items.map(b=>b.year??0))].sort((a,b)=>b-a);
   const q=bookQuery.toLowerCase();
-  const row=(b,noDelete)=>{
+  const row=b=>{
     const tx=h('textarea',{class:'goaltext',rows:'1',value:b.text,'aria-label':'Book',oninput:()=>{autosize(tx);b.text=tx.value;save();}});
-    const rs=h('select',{'aria-label':'Recommendation',style:'width:auto;font-size:.8rem;padding:4px 6px',onchange:()=>{b.rec=rs.value||null;b.star=false;save();render();}},h('option',{value:''},'–'),h('option',{value:'banger'},'Banger'),h('option',{value:'good'},'Pretty good'));
+    const rs=h('select',{'aria-label':'Recommendation',style:'width:auto;font-size:.8rem;padding:4px 6px',onchange:()=>{b.rec=rs.value||null;save();render();}},h('option',{value:''},'–'),h('option',{value:'banger'},'Banger'),h('option',{value:'good'},'Pretty good'));
     rs.value=b.rec||'';
-    return h('div',{class:'goal'},tx,rs,noDelete===true?null:h('button',{class:'btn ghost small','aria-label':'Remove book',onclick:()=>{const i=items.indexOf(b);if(i>=0)items.splice(i,1);save();render();}},'×'));
+    return h('div',{class:'goal'},tx,rs,h('button',{class:'btn ghost small','aria-label':'Remove book',onclick:()=>{const i=items.indexOf(b);if(i>=0)items.splice(i,1);save();render();}},'×'));
   };
   const nt=h('input',{type:'text',placeholder:'Author, Title',id:'newbook',onkeydown:e=>{if(e.key==='Enter'){e.preventDefault();addB();}}});
   const ny=h('input',{type:'number',value:String(new Date().getFullYear()),style:'width:90px','aria-label':'Year'});
   const addB=()=>{const t=nt.value.trim();if(!t)return;items.push({id:'b'+uid6(),text:t,year:+ny.value||null,date:todayStr(),rec:null});save();render();};
   const search=h('input',{type:'text',placeholder:'Search your books',value:bookQuery,'aria-label':'Search books',oninput:()=>{bookQuery=search.value;const pos=search.selectionStart;render();const s2=document.getElementById('booksearch');if(s2){s2.focus();s2.setSelectionRange(pos,pos);}}});
   search.id='booksearch';
-  const wasStarred=items.filter(b=>b.star&&!b.rec);
-  const starCard=wasStarred.length?h('section',{class:'card',style:'border-color:var(--gold)'},h('h2',{text:`Starred before, not rated (${wasStarred.length})`}),
-    h('div',{class:'note',text:'Stars are gone. Rate any of these you’d recommend, then clear the rest. Clearing only removes them from this list, not from your books.'}),
-    wasStarred.map(b=>row(b,true)),
-    h('button',{class:'btn small',style:'align-self:flex-start',onclick:()=>{wasStarred.forEach(b=>{b.star=false;});save();render();}},'Clear this list')):null;
   return h('div',{},
     h('div',{class:'stack'},
-      starCard,
       h('section',{class:'card'},h('h2',{text:'Books I’d recommend'}),h('div',{class:'cards2'},recList('Absolute bangers','banger'),recList('Pretty good','good'))),
       h('section',{class:'card'},h('h2',{text:'Add a book'}),h('div',{class:'inline',style:'flex-wrap:wrap'},nt,ny,h('button',{class:'btn primary',onclick:addB},'Add')),
         h('div',{class:'note',text:'Books you enter under “Finished a book” on the Day page are added here automatically.'})),
@@ -538,7 +533,7 @@ function renderBooks(){
           if(!list.length) return null;
           return h('div',{style:'display:flex;flex-direction:column;gap:6px;margin-top:8px'},
             h('h2',{text:`${y||'Undated'} · ${list.length} book${list.length===1?'':'s'}`}),
-            list.map(b=>row(b)));
+            list.map(row));
         }))));
 }
 
